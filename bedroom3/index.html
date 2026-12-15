@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quarto 3D — Planejador Interativo</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <div id="viewport"></div>
+    <div id="labels-layer"></div>
+
+    <!-- Top Toolbar -->
+    <header class="hud-top">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>Quarto 3D</span>
+        <small id="room-summary-badge">4,90m × 3,00m</small>
+      </div>
+
+      <div class="toolbar-group" role="group" aria-label="Câmera">
+        <button id="btn-cam-orbit" class="btn active" title="Câmera livre estilo jogo (1)">Órbita 3D</button>
+        <button id="btn-cam-fps" class="btn" title="Andar dentro do quarto com WASD (2)">Primeira Pessoa</button>
+        <button id="btn-cam-top" class="btn" title="Planta vista de cima (3)">Topo 2D</button>
+      </div>
+
+      <div class="toolbar-group" role="group" aria-label="Auxiliares">
+        <button id="btn-collision" class="btn active" title="Impedir móveis de atravessar paredes ou outros móveis">Colisão: ON</button>
+        <button id="btn-snap" class="btn active" title="Grudar na grade de 5cm e nas paredes">Snap: ON</button>
+        <button id="btn-ruler" class="btn" title="Medir distância entre dois pontos (M)">Régua (M)</button>
+        <button id="btn-door" class="btn" title="Abrir/fechar a porta para testar espaço">Porta</button>
+        <button id="btn-ceiling" class="btn" title="Mostrar ou ocultar o teto">Teto</button>
+      </div>
+
+      <div class="toolbar-group" role="group" aria-label="Ações">
+        <button id="btn-add-item" class="btn btn-accent">+ Móvel</button>
+        <button id="btn-walls" class="btn">Paredes</button>
+        <button id="btn-layouts" class="btn">Layouts</button>
+        <button id="btn-reset" class="btn btn-danger" title="Voltar todos os móveis para a posição original">Original</button>
+      </div>
+    </header>
+
+    <!-- FPS Crosshair -->
+    <div id="fps-overlay" class="hidden">
+      <div class="crosshair">+</div>
+      <div class="fps-hint">Clique na tela para olhar com o mouse • <b>W A S D</b> para andar • <b>ESC</b> para soltar o mouse</div>
+    </div>
+
+    <!-- Ruler HUD -->
+    <div id="ruler-banner" class="hidden">
+      <span id="ruler-text">Clique no primeiro ponto do quarto para medir...</span>
+      <button id="btn-ruler-clear" class="btn btn-sm">Limpar / Sair (ESC)</button>
+    </div>
+
+    <!-- Right Inspector Panel -->
+    <aside id="inspector" class="panel hidden">
+      <div class="panel-header">
+        <div>
+          <h2 id="insp-name">Móvel</h2>
+          <span id="insp-dims-label" class="muted">0,00m × 0,00m × 0,00m</span>
+        </div>
+        <button id="btn-insp-close" class="icon-btn" title="Deselecionar (ESC)">✕</button>
+      </div>
+
+      <div id="insp-collision-warn" class="warn-box hidden">
+        Sobrepondo parede ou outro móvel!
+      </div>
+
+      <div class="insp-section">
+        <div class="section-title">Ações Rápidas</div>
+        <div class="btn-row">
+          <button id="btn-rot-left" class="btn btn-sm">↺ -90°</button>
+          <button id="btn-rot-right" class="btn btn-sm">↻ +90° (R)</button>
+          <button id="btn-lock" class="btn btn-sm">Travar</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-duplicate" class="btn btn-sm">Duplicar</button>
+          <button id="btn-delete" class="btn btn-sm btn-danger">Remover</button>
+        </div>
+      </div>
+
+      <div class="insp-section">
+        <div class="section-title">Posição e Rotação</div>
+        <div class="grid-2">
+          <label class="field">
+            <span>X (cm)</span>
+            <input id="inp-pos-x" type="number" step="1" />
+          </label>
+          <label class="field">
+            <span>Z (cm)</span>
+            <input id="inp-pos-z" type="number" step="1" />
+          </label>
+          <label class="field">
+            <span>Altura do chão (cm)</span>
+            <input id="inp-pos-y" type="number" step="1" min="0" max="250" />
+          </label>
+          <label class="field">
+            <span>Ângulo (°)</span>
+            <input id="inp-rot" type="number" step="15" min="0" max="359" />
+          </label>
+        </div>
+      </div>
+
+      <div class="insp-section">
+        <div class="section-title">Tamanho do Móvel (cm)</div>
+        <div class="grid-3">
+          <label class="field">
+            <span>Larg.</span>
+            <input id="inp-size-w" type="number" step="1" min="10" max="500" />
+          </label>
+          <label class="field">
+            <span>Prof.</span>
+            <input id="inp-size-d" type="number" step="1" min="10" max="500" />
+          </label>
+          <label class="field">
+            <span>Alt.</span>
+            <input id="inp-size-h" type="number" step="1" min="5" max="265" />
+          </label>
+        </div>
+      </div>
+
+      <div class="insp-section">
+        <div class="section-title">Distância até as Paredes</div>
+        <div id="insp-distances" class="dist-grid"></div>
+      </div>
+    </aside>
+
+    <!-- Left Quick List -->
+    <aside id="items-drawer" class="panel-left">
+      <div class="drawer-header">
+        <span>Móveis no Quarto</span>
+        <button id="btn-toggle-drawer" class="icon-btn" title="Recolher lista">▾</button>
+      </div>
+      <div id="items-list" class="items-list"></div>
+    </aside>
+
+    <!-- Bottom Controls Hint -->
+    <footer class="hud-bottom">
+      <span><b>Arrastar móvel:</b> Clique esquerdo no móvel</span>
+      <span><b>Girar 90°:</b> Tecla <kbd>R</kbd></span>
+      <span><b>Subir/Descer (TV):</b> <kbd>Q</kbd> / <kbd>E</kbd></span>
+      <span><b>Girar Câmera:</b> Arraste no chão ou botão direito</span>
+      <span><b>Zoom:</b> Roda do mouse</span>
+    </footer>
+
+    <!-- Modal: Add Item -->
+    <div id="modal-add" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Adicionar Móvel ou Objeto</h3>
+          <button class="icon-btn modal-close" data-close="modal-add">✕</button>
+        </div>
+        <div class="catalog-grid">
+          <button class="catalog-item" data-preset="chair">
+            <strong>Cadeira de Escritório</strong>
+            <span>60 × 60 × 95 cm</span>
+          </button>
+          <button class="catalog-item" data-preset="nightstand">
+            <strong>Criado-Mudo</strong>
+            <span>45 × 40 × 55 cm</span>
+          </button>
+          <button class="catalog-item" data-preset="shelf">
+            <strong>Estante / Prateleira</strong>
+            <span>80 × 32 × 180 cm</span>
+          </button>
+          <button class="catalog-item" data-preset="rug">
+            <strong>Tapete</strong>
+            <span>200 × 150 × 2 cm</span>
+          </button>
+          <button class="catalog-item" data-preset="puff">
+            <strong>Puff / Poltrona</strong>
+            <span>75 × 75 × 70 cm</span>
+          </button>
+          <button class="catalog-item" data-preset="rack">
+            <strong>Rack / Cômoda</strong>
+            <span>120 × 45 × 80 cm</span>
+          </button>
+        </div>
+        <hr />
+        <h4>Ou crie com medida personalizada (cm):</h4>
+        <div class="grid-4">
+          <label class="field">
+            <span>Nome</span>
+            <input id="custom-name" type="text" value="Móvel Novo" />
+          </label>
+          <label class="field">
+            <span>Largura</span>
+            <input id="custom-w" type="number" value="100" min="10" max="400" />
+          </label>
+          <label class="field">
+            <span>Profund.</span>
+            <input id="custom-d" type="number" value="50" min="10" max="400" />
+          </label>
+          <label class="field">
+            <span>Altura</span>
+            <input id="custom-h" type="number" value="80" min="5" max="260" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <label class="field inline-color">
+            <span>Cor:</span>
+            <input id="custom-color" type="color" value="#8b9bb4" />
+          </label>
+          <button id="btn-create-custom" class="btn btn-accent">Criar no Quarto</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Room Dimensions -->
+    <div id="modal-walls" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Medidas das Paredes do Quarto (cm)</h3>
+          <button class="icon-btn modal-close" data-close="modal-walls">✕</button>
+        </div>
+        <p class="muted-note">
+          Se você medir alguma parede novamente com a trena, ajuste aqui em centímetros e o quarto 3D se reconstrói na hora.
+        </p>
+        <div class="grid-2">
+          <label class="field">
+            <span>Parede da Janela (esquerda)</span>
+            <input id="wall-left" type="number" step="1" min="150" max="600" />
+          </label>
+          <label class="field">
+            <span>Parede da TV (antes do recuo)</span>
+            <input id="wall-tv" type="number" step="1" min="50" max="400" />
+          </label>
+          <label class="field">
+            <span>Profundidade do Recuo</span>
+            <input id="wall-recuo" type="number" step="1" min="0" max="150" />
+          </label>
+          <label class="field">
+            <span>Parede da Mesa (degrau até porta)</span>
+            <input id="wall-mesa" type="number" step="1" min="100" max="600" />
+          </label>
+          <label class="field">
+            <span>Largura da Porta</span>
+            <input id="wall-door" type="number" step="1" min="60" max="150" />
+          </label>
+          <label class="field">
+            <span>Altura do Teto</span>
+            <input id="wall-ceil" type="number" step="1" min="200" max="400" />
+          </label>
+        </div>
+        <div id="walls-computed" class="computed-box"></div>
+        <div class="modal-actions">
+          <button id="btn-walls-default" class="btn">Restaurar Padrão</button>
+          <button id="btn-walls-apply" class="btn btn-accent">Aplicar Medidas</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Layouts -->
+    <div id="modal-layouts" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Salvar e Comparar Layouts</h3>
+          <button class="icon-btn modal-close" data-close="modal-layouts">✕</button>
+        </div>
+        <div class="save-row">
+          <input id="layout-name-input" type="text" placeholder="Ex: Ideia 1 - Cama perto da porta" />
+          <button id="btn-save-layout" class="btn btn-accent">Salvar Atual</button>
+        </div>
+        <div id="saved-layouts-list" class="saved-list"></div>
+        <hr />
+        <div class="modal-actions">
+          <button id="btn-export-json" class="btn btn-sm">Exportar Arquivo (.json)</button>
+          <label class="btn btn-sm file-btn">
+            Importar (.json)
+            <input id="inp-import-json" type="file" accept=".json" hidden />
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
